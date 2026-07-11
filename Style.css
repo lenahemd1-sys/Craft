@@ -1,0 +1,1658 @@
+@import url('https://fonts.cdnfonts.com/css/minecraftia');
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#87ceeb; font-family:'Minecraftia',monospace; }
+  /* Hide ALL game HUD while main menu is open */
+  body.in-menu #hud-bottom,
+  body.in-menu #hearts,
+  body.in-menu #hunger,
+  body.in-menu #stat-row,
+  body.in-menu #xp-row,
+  body.in-menu #crosshair,
+  body.in-menu #action-msg,
+  body.in-menu #mobile,
+  body.in-menu #break-flash,
+  body.in-menu #chat-hint,
+  body.in-menu #chat-wrap,
+  body.in-menu #top-bar { display:none !important; }
+  body.in-menu #lookpad { pointer-events:none !important; }
+  #game { position:fixed; inset:0; }
+  canvas { display:block; }
+
+  /* Crosshair */
+  #crosshair {
+    position:fixed; left:50%; top:50%;
+    transform:translate(-7px,-7px);
+    width:15px; height:15px; pointer-events:none; z-index:10;
+    image-rendering:pixelated; image-rendering:crisp-edges;
+  }
+
+  /* ===== Bottom HUD: hotbar (Minecraft-style) ===== */
+  #hud-bottom {
+    position:fixed; left:50%; bottom:14px; transform:translateX(-50%);
+    z-index:55; display:flex; flex-direction:column; align-items:center; gap:3px;
+    pointer-events:none;
+  }
+
+  /* ===== Hearts + Hunger row (above hotbar, below XP bar) ===== */
+  #stat-row {
+    display:flex; justify-content:space-between; align-items:center;
+    width:calc(22px * 9 * var(--hud-scale));  /* match 9-slot hotbar width */
+    gap:0; image-rendering:pixelated;
+  }
+  #hearts {
+    display:flex; gap:1px; image-rendering:pixelated;
+    z-index:25; pointer-events:none;
+  }
+  #hunger {
+    display:flex; gap:1px; image-rendering:pixelated;
+    z-index:25; pointer-events:none;
+  }
+  #hearts img, #hunger img {
+    width:18px; height:18px; image-rendering:pixelated;
+    filter:drop-shadow(1px 1px 0 rgba(0,0,0,0.55));
+  }
+
+  /* ===== XP bar (between stat row and hotbar) ===== */
+  #xp-row {
+    display:flex; align-items:center; gap:6px;
+    width:calc(22px * 9 * var(--hud-scale));
+    height:20px;
+    position:relative;
+  }
+  #xp-bar {
+    flex:1; height:9px; position:relative;
+    background:#0a0a0a;
+    border-radius:1px;
+    box-shadow:
+      inset 0 2px 0 #000,
+      inset 0 -1px 0 #2a2a2a,
+      0 1px 0 rgba(255,255,255,0.06);
+    overflow:hidden;
+  }
+  #xp-fill {
+    position:absolute; left:0; top:0; bottom:0;
+    width:0%;
+    background:
+      linear-gradient(180deg, #d4ff6a 0%, #8fe828 12%, #5fc012 45%, #3a9308 75%, #256b04 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 0 6px rgba(140,255,50,0.55);
+    transition: width 0.25s ease-out;
+  }
+  #xp-fill::after {
+    content:''; position:absolute; inset:0;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,0.16) 0px, rgba(255,255,255,0.16) 1px, transparent 1px, transparent 5px);
+    pointer-events:none;
+  }
+  #xp-level {
+    position:absolute; left:50%; top:-13px; transform:translateX(-50%);
+    font-family:'Minecraftia',monospace; font-size:12px; font-weight:bold;
+    color:#94ff3a;
+    text-shadow: 2px 2px 0 #1a3d00, -1px -1px 0 #1a3d00, 1px -1px 0 #1a3d00, -1px 1px 0 #1a3d00, 0 0 5px rgba(148,255,58,0.6);
+    z-index:30; pointer-events:none;
+    line-height:1;
+    letter-spacing:0.5px;
+    transition: transform 0.15s ease-out;
+  }
+  #xp-level.level-up-pop {
+    animation: xpLevelPop 0.4s ease-out;
+  }
+  @keyframes xpLevelPop {
+    0%   { transform: translateX(-50%) scale(1); }
+    40%  { transform: translateX(-50%) scale(1.6); }
+    100% { transform: translateX(-50%) scale(1); }
+  }
+  #xp-percent {
+    position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    font-family:'Minecraftia',monospace; font-size:6px; font-weight:bold;
+    color:#fff;
+    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+    z-index:31; pointer-events:none;
+    line-height:1;
+    white-space:nowrap;
+  }
+
+
+  /* Row 3: Hotbar — rendered with a procedural pixel-art widgets atlas
+     (Craft3D original asset, NOT a Minecraft texture). The atlas is 256×256
+     and shares the same UV layout as the original widgets.png so the rest of
+     the CSS crop logic below keeps working unchanged: hotbar slot sprite at
+     UV (0,0) 22×22, selection highlight sprite at UV (0,22) 24×24. */
+  :root {
+    --widgets-url: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAACX0lEQVR42u3dsW3CUBiF0evII3gEdmAhV/RMQccuNNQUUCAWYASY4aUBRJqkiJ0Y3jkVNEa25U8G9H43q9WqZGDL5TJJmgCT1ibJ6XTK8Xi8DLjdzqGF6ftIMvTFD7xSAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAIA3DcD1ejUODF5Ek6SMuG1gygEopZRRP6BphAAmqk2Sw+Ewysbn87kjDFNWSin7/X7wu4C+78vYdxfA7/gXAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEADgX7X3F33fm98HlTEWHAAAAAAAAAAAAAAAAAAAAAAAAAAA/liTxDRg+P4aeVttkpzPZ6cZnsxmsyr28/FcgN1u56xDkvV6Xc2+ts9vttvtxemHdLXsqEeDQcUEAAQAEABAAAABAAQAEABAAAABAAQAEABAAIDX8lgNeFsC2TkkUA8TgeDna8RXAEAAgHf7DcBMQPiqupmAXef3P0iSxWJR1x3A3WazMRMQzAQEBAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEApuaxGvC2BNKaYKiImYDw8zXiKwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPDqPgFvsERGnNiujQAAAABJRU5ErkJggg==");
+    --hud-scale: 2;  /* 22px sprite × 2 = 44px slot */
+  }
+  #hotbar {
+    display: flex;
+    padding: 0;
+    gap: 0;
+    background: transparent;
+    border: none;
+    image-rendering: pixelated;
+    pointer-events: auto;
+    box-sizing: content-box;
+    touch-action: none;
+  }
+  .slot {
+    width: calc(22px * var(--hud-scale));
+    height: calc(22px * var(--hud-scale));
+    /* Minecraft-style translucent slot: dark semi-transparent fill with a
+       beveled 1px-scaled border (light top/left, dark bottom/right),
+       instead of the old opaque atlas sprite. */
+    background: rgba(0, 0, 0, 0.4);
+    box-shadow:
+      inset calc(1px * var(--hud-scale)) calc(1px * var(--hud-scale)) 0 0 rgba(255,255,255,0.15),
+      inset calc(-1px * var(--hud-scale)) calc(-1px * var(--hud-scale)) 0 0 rgba(0,0,0,0.35),
+      0 0 0 calc(1px * var(--hud-scale)) rgba(0,0,0,0.35);
+    position: relative; display: flex;
+    align-items: center; justify-content: center;
+    image-rendering: pixelated; flex-shrink: 0;
+    box-sizing: border-box;
+  }
+  .slot.active { z-index: 2; }
+  .slot.active::before {
+    content: '';
+    position: absolute;
+    /* Selection outline, 1px larger than the slot on every side, drawn as a
+       bright translucent-white border instead of the old atlas sprite. */
+    top:  calc(-1px * var(--hud-scale));
+    left: calc(-1px * var(--hud-scale));
+    width:  calc(24px * var(--hud-scale));
+    height: calc(24px * var(--hud-scale));
+    border: calc(1px * var(--hud-scale)) solid rgba(255,255,255,0.85);
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .slot canvas.icon {
+    width: 32px; height: 32px;
+    image-rendering: pixelated;
+    position: relative; z-index: 1;
+  }
+  .count-badge {
+    position: absolute; bottom: 1px; right: 3px;
+    font-size: 10px; font-weight: bold;
+    font-family:'Minecraftia',monospace;
+    color: #ffff55;
+    text-shadow: 1px 1px 0 #000;
+    pointer-events: none; line-height: 1; z-index: 3;
+  }
+
+  /* ===== In-game Pause Menu ===== */
+  #pause-menu {
+    position:fixed; inset:0; z-index:45;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,0.55);
+    backdrop-filter:blur(2px);
+    -webkit-backdrop-filter:blur(2px);
+    padding:12px;
+  }
+  #pause-menu.hidden { display:none; }
+  #pause-box {
+    display:flex; flex-direction:column; align-items:center;
+    padding:16px 18px 14px;
+    background:rgba(20,12,6,0.92);
+    border:2px solid #555;
+    border-top-color:#888; border-left-color:#888;
+    border-right-color:#222; border-bottom-color:#222;
+    box-shadow:0 8px 32px rgba(0,0,0,0.7);
+    width:min(320px, 92vw);
+    max-height:90vh;
+    overflow-y:auto;
+    overflow-x:hidden;
+  }
+  #pause-title {
+    font-family:'Minecraftia',monospace; font-size:18px; font-weight:bold;
+    color:#fff; letter-spacing:4px;
+    text-shadow:2px 2px 0 #000;
+    margin-bottom:12px;
+  }
+  #pause-settings-panel {
+    width:100%; display:none; margin-bottom:6px;
+  }
+  #pause-settings-panel .setting-row { margin:7px 0; }
+  #pause-settings-panel .setting-label { font-size:11px; min-width:100px; }
+  #pause-settings-panel .toggle-btn { font-size:11px; padding:6px 0; }
+  #pause-settings-panel .setting-section { font-size:9px; margin-bottom:5px; }
+  #pause-settings-panel .setting-divider { margin:8px 0 6px; }
+  #pause-settings-panel.vis { display:block; }
+  #pause-resume-btn.hide-btn { display:none !important; }
+  #pause-box .menu-btn { width:100%; padding:10px 0; font-size:14px; margin:4px auto; }
+
+  /* Overlay / menu */
+  #overlay {
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    flex-direction:column; z-index:50; color:#fff; text-align:center;
+    background-color:transparent;
+    image-rendering:pixelated;
+    backdrop-filter: blur(1.5px) brightness(0.92);
+    -webkit-backdrop-filter: blur(1.5px) brightness(0.92);
+  }
+  /* dark tint + vignette over spinning world */
+  #overlay::after {
+    content:''; position:absolute; inset:0; pointer-events:none; z-index:0;
+    background:radial-gradient(ellipse at center, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.30) 100%);
+  }
+  #overlay > * { position:relative; z-index:1; }
+
+  /* Java-style 3D skin preview, bottom-right of title screen */
+  #menu-skin-canvas {
+    position: fixed;
+    right: 20px;
+    bottom: 0;
+    width: 130px;
+    height: 220px;
+    z-index: 2;
+    pointer-events: none;
+    image-rendering: pixelated;
+  }
+  #menu-skin-name {
+    position: fixed;
+    right: 20px;
+    bottom: 220px;
+    width: 130px;
+    text-align: center;
+    font-family: 'Minecraftia', monospace;
+    font-size: 11px;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+    background: rgba(0,0,0,0.35);
+    padding: 3px 0 2px;
+    letter-spacing: 1px;
+    pointer-events: none;
+    z-index: 2;
+  }
+  @media (max-width: 700px) {
+    #menu-skin-canvas { display:none; }
+  }
+
+  /* Title */
+  #menu-title {
+    margin-bottom:4px;
+    transition: opacity .2s, transform .2s;
+    line-height:0;
+  }
+  #menu-title {
+    overflow: hidden;
+    line-height: 0;
+  }
+
+  #menu-title.hide-title { opacity:0; transform:translateY(-12px); pointer-events:none; height:0; margin:0; overflow:hidden; }
+  #menu-disclaimer {
+    position: fixed;
+    left: 10px;
+    bottom: 8px;
+    font-family: 'Minecraftia', monospace;
+    font-size: 10px;
+    color: rgba(255,255,255,0.45);
+    text-shadow: 1px 1px 0 #000;
+    pointer-events: none;
+    z-index: 9999;
+    letter-spacing: 0.5px;
+  }
+  #menu-subtitle {
+    font-size:13px; color:#c8a86a; letter-spacing:3px;
+    text-shadow:1px 1px 0 #000;
+    margin-bottom:36px;
+    transition: opacity .2s;
+  }
+  #menu-subtitle.hide-title { opacity:0; height:0; margin:0; overflow:hidden; }
+
+  /* Fullscreen corner button */
+  #fs-corner {
+    position:fixed; top:10px; right:12px; z-index:55;
+    background:rgba(0,0,0,0.45);
+    border:2px solid #555;
+    border-top-color:#888; border-left-color:#888;
+    border-right-color:#222; border-bottom-color:#222;
+    color:#ccc; font-family:'Minecraftia',monospace; font-size:11px;
+    padding:5px 10px; cursor:pointer; letter-spacing:1px;
+    text-shadow:1px 1px 0 #000;
+    transition:filter .08s;
+  }
+  #fs-corner:hover { filter:brightness(1.4); color:#fff; }
+
+  /* What's New corner button (bottom-left, mirrors fs-corner styling) */
+  #whatsnew-corner {
+    position:fixed; left:12px; bottom:28px; z-index:55;
+    background:#3a5a9a;
+    border:2px solid #1a2a4a;
+    border-top-color:#5a7aba; border-left-color:#5a7aba;
+    border-right-color:#1a2a4a; border-bottom-color:#1a2a4a;
+    color:#fff; font-family:'Minecraftia',monospace; font-size:11px;
+    padding:5px 10px; cursor:pointer; letter-spacing:1px;
+    text-shadow:1px 1px 0 #000;
+    transition:filter .08s;
+  }
+  #whatsnew-corner:hover { filter:brightness(1.2); }
+  #whatsnew-corner .dot {
+    display:inline-block; width:6px; height:6px; background:#7BB342;
+    border:1px solid #2A1810; margin-left:6px; vertical-align:middle;
+  }
+
+  #whatsnew-panel {
+    width: 420px; max-width: 92vw;
+  }
+  #whatsnew-list {
+    width:100%; max-height:320px; overflow-y:auto;
+    margin:0 0 14px; display:flex; flex-direction:column; gap:8px;
+    text-align:left;
+  }
+  #whatsnew-list::-webkit-scrollbar { width:4px; }
+  #whatsnew-list::-webkit-scrollbar-thumb { background:#555; }
+  .whatsnew-entry {
+    background:rgba(0,0,0,0.45);
+    border:2px solid #373737;
+    border-top-color:#555; border-left-color:#555;
+    border-right-color:#1a1a1a; border-bottom-color:#1a1a1a;
+    padding:9px 12px;
+    font-family:'Minecraftia',monospace; color:#fff;
+  }
+  .whatsnew-entry .wn-date {
+    font-size:9px; color:#7BB342; letter-spacing:1px; margin-bottom:5px;
+    text-shadow:1px 1px 0 #000;
+  }
+  .whatsnew-entry ul { margin:0; padding-left:16px; }
+  .whatsnew-entry li {
+    font-size:11px; line-height:1.6; color:#ddd;
+    text-shadow:1px 1px 0 #000;
+  }
+  .menu-btn {
+    display:block; width:280px; margin:7px auto;
+    padding:13px 0; font-size:17px; font-family:'Minecraftia',monospace;
+    font-weight:bold; letter-spacing:2px; cursor:pointer;
+    border:none; outline:none;
+    background:none; box-shadow:none;
+    color:#fff;
+    text-shadow:2px 2px 0 #000, -1px -1px 0 #000;
+    image-rendering:pixelated;
+    transition:filter .08s;
+  }
+  .menu-btn:active:not(:disabled) { filter:brightness(0.88); transform:translate(1px,1px); }
+  .menu-btn.disabled-btn { color:#aaa; cursor:default; filter:brightness(0.6); }
+  .menu-btn .soon-tag {
+    display:block; font-size:10px; color:#ffcc44;
+    text-shadow:1px 1px 0 #000; letter-spacing:1px; margin-top:2px;
+  }
+  #loading-msg {
+    font-size:22px; color:#ffdd77; letter-spacing:3px;
+    text-shadow:2px 2px 0 #000;
+    animation:blink 1s step-start infinite;
+  }
+  @keyframes blink { 50% { opacity:0; } }
+  .hidden { display:none !important; }
+
+  /* Mobile controls */
+  #mobile { position:fixed; inset:0; z-index:20; pointer-events:none; display:none; }
+  #mobile.show { display:block; }
+
+  /* ===== Pixel-art Joystick ===== */
+  #joystick-area {
+    position:fixed; left:14px; bottom:80px;
+    width:140px; height:140px;
+    pointer-events:auto; touch-action:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #joystick-canvas {
+    display:block;
+    width:140px; height:140px;
+  }
+  #sneak-label { display:none; }
+
+  /* Lookpad covers the right side of the screen for drag-to-look, but stops
+     ~110px above the bottom so it doesn't overlap with the hotbar / inventory
+     button (which live at bottom:center). Without this gap, the lookpad's
+     pointer-events:auto intercepts taps on the inv button on mobile because
+     #hud-bottom has pointer-events:none (to let game-world touches pass
+     through the empty HUD areas). */
+  #lookpad { position:fixed; right:0; top:0; width:60%; height:calc(100% - 110px); pointer-events:auto; touch-action:none; }
+
+  #mbtns { position:fixed; right:18px; bottom:18px; display:flex; flex-direction:column; gap:10px; pointer-events:auto; }
+  .mbtn {
+    width:74px; height:74px; border-radius:50%; border:2px solid #fff;
+    background:rgba(0,0,0,0.4); color:#fff; font-size:12px; font-family:'Minecraftia',monospace;
+    display:flex; align-items:center; justify-content:center; touch-action:none;
+  }
+  .mbtn.jump { background:rgba(60,120,200,0.5); }
+  .mbtn.break { background:rgba(200,60,60,0.5); }
+  .mbtn.place { background:rgba(60,200,80,0.5); }
+  .mbtn.fly-down { background:rgba(100,60,200,0.5); }
+  .mbtn.chat-btn { background:rgba(30,80,180,0.55); font-size:18px; }
+
+  #touch-hint { position:fixed; left:50%; top:14px; transform:translateX(-50%); color:#fff; font-size:11px; z-index:21; text-shadow:1px 1px 0 #000; pointer-events:none; }
+
+  /* block break overlay (icon flash) */
+  #break-flash {
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:0; height:0; border:2px solid #ffaa00; pointer-events:none; z-index:9; opacity:0;
+  }
+
+
+
+  /* crack overlay stages for breaking animation */
+  .crack-stage { display:none; }
+
+  /* ===== Settings Panel ===== */
+  #settings-panel {
+    width: 380px; max-width: 96vw;
+  }
+  .setting-row {
+    display:flex; align-items:center; justify-content:space-between;
+    margin:12px 0; gap:10px;
+  }
+  .setting-label {
+    font-family:'Minecraftia',monospace; font-size:12px; color:#ffdd77;
+    letter-spacing:1px; text-shadow:1px 1px 0 #000; flex-shrink:0;
+    min-width:130px;
+  }
+  .setting-val {
+    font-family:'Minecraftia',monospace; font-size:12px; color:#fff;
+    text-shadow:1px 1px 0 #000; min-width:36px; text-align:right;
+  }
+  .setting-slider {
+    -webkit-appearance:none; appearance:none;
+    flex:1; height:8px; outline:none; cursor:pointer;
+    background:linear-gradient(#444,#333);
+    border:1px solid #222; border-top-color:#666; border-left-color:#666;
+  }
+  .setting-slider::-webkit-slider-thumb {
+    -webkit-appearance:none; width:14px; height:20px; cursor:pointer;
+    background:linear-gradient(180deg,#8b8b8b 0%,#6e6e6e 48%,#555 50%,#6a6a6a 100%);
+    border:2px solid #333; border-top-color:#aaa; border-left-color:#aaa;
+  }
+  .setting-slider::-moz-range-thumb {
+    width:14px; height:20px; cursor:pointer; border-radius:0;
+    background:linear-gradient(180deg,#8b8b8b 0%,#6e6e6e 48%,#555 50%,#6a6a6a 100%);
+    border:2px solid #333;
+  }
+  .toggle-row { display:flex; gap:0; }
+  .toggle-btn {
+    flex:1; padding:8px 0; font-size:12px; font-family:'Minecraftia',monospace;
+    font-weight:bold; letter-spacing:1px; cursor:pointer; border:none; outline:none;
+    background:linear-gradient(180deg,#3a3a3a 0%,#2a2a2a 100%);
+    color:#888; text-shadow:1px 1px 0 #000;
+    border:1px solid #444; transition:filter .08s;
+  }
+  .toggle-btn:first-child { border-right:none; }
+  .toggle-btn.active {
+    background:linear-gradient(180deg,#5a7ab8 0%,#3a5a98 50%,#2a4a88 100%);
+    color:#fff; border-color:#88aaff;
+  }
+  .setting-divider {
+    height:1px; background:rgba(255,255,255,0.1); margin:14px 0 10px;
+  }
+  .setting-section {
+    font-family:'Minecraftia',monospace; font-size:10px; color:#aaa;
+    letter-spacing:2px; text-shadow:1px 1px 0 #000; margin-bottom:8px;
+  }
+
+  /* ===== FPS Counter ===== */
+  #fps-counter {
+    position:fixed; top:6px; left:6px;
+    font-family:'Minecraftia',monospace; font-size:9px; font-weight:bold;
+    color:#00ff88; letter-spacing:1px;
+    text-shadow:1px 1px 0 #000,-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000;
+    z-index:30; pointer-events:none;
+    background:rgba(0,0,0,0.45); padding:2px 5px;
+    border:1px solid rgba(0,255,136,0.3);
+  }
+  #fps-counter.hidden { display:none; }
+  #gameover-screen {
+    position:fixed; inset:0; z-index:80;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(0,0,0,0); pointer-events:none;
+    transition:background 0.6s ease;
+  }
+  #gameover-screen.show {
+    background:rgba(0,0,0,0.75);
+    pointer-events:auto;
+  }
+  #gameover-screen.hidden { display:none; }
+  #sleep-fade {
+    position:fixed; inset:0; z-index:79;
+    background:#000; opacity:0;
+    pointer-events:none;
+    transition:opacity 1s ease;
+  }
+  #sleep-fade.show { opacity:1; }
+  #gameover-content {
+    display:flex; flex-direction:column; align-items:center;
+    opacity:0; transform:scale(0.92);
+    transition:opacity 0.4s ease 0.3s, transform 0.4s ease 0.3s;
+  }
+  #gameover-screen.show #gameover-content {
+    opacity:1; transform:scale(1);
+  }
+  #gameover-title {
+    font-family:'Minecraftia',monospace; font-weight:bold;
+    font-size:56px; letter-spacing:6px;
+    color:#ff3333;
+    text-shadow:
+      3px 3px 0 #660000,
+      -2px 0 0 #000, 2px 0 0 #000, 0 -2px 0 #000, 0 2px 0 #000,
+      0 6px 0 rgba(0,0,0,0.6);
+    margin-bottom:10px;
+  }
+  #gameover-msg {
+    font-family:'Minecraftia',monospace; font-size:16px;
+    color:#ff8888; letter-spacing:1px;
+    text-shadow:1px 1px 0 #000, -1px -1px 0 #000;
+    margin-bottom:36px;
+    max-width:420px; text-align:center; line-height:1.6;
+  }
+  #gameover-score {
+    font-family:'Minecraftia',monospace; font-size:12px;
+    color:#ffdd77; letter-spacing:2px;
+    text-shadow:1px 1px 0 #000;
+    margin-bottom:28px;
+  }
+  .gameover-btn {
+    display:block; width:260px; margin:7px auto;
+    padding:13px 0; font-size:16px; font-family:'Minecraftia',monospace;
+    font-weight:bold; letter-spacing:2px; cursor:pointer;
+    border:none; outline:none;
+    background: linear-gradient(180deg, #8b8b8b 0%, #6e6e6e 48%, #555 50%, #6a6a6a 100%);
+    color:#fff;
+    text-shadow:2px 2px 0 #000, -1px -1px 0 #000;
+    box-shadow:inset 2px 2px 0 rgba(255,255,255,0.35), inset -2px -2px 0 rgba(0,0,0,0.4), 3px 3px 0 #000;
+    image-rendering:pixelated;
+    transition:filter .08s;
+  }
+  .gameover-btn:hover { filter:brightness(1.18); background:linear-gradient(180deg,#a0c0ff 0%,#7090d0 48%,#4060a0 50%,#7090d0 100%); }
+  .gameover-btn:active { filter:brightness(0.88); transform:translate(1px,1px); }
+  .gameover-btn.respawn-btn { color:#aaffaa; }
+  .gameover-btn.quit-btn { color:#ffaaaa; }
+
+  /* ===== Full-Screen Select World Panel ===== */
+  #play-panel {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: transparent;
+    z-index: 60;
+    font-family: 'Minecraftia', monospace;
+  }
+  #play-panel.hidden { display: none !important; }
+
+  /* Top bar */
+  .pp-topbar {
+    display: flex;
+    align-items: center;
+    background: rgba(0,0,0,0.35);
+    border-bottom: 3px solid #555;
+    padding: 6px 12px;
+    height: 48px;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .pp-cancel-btn {
+    background: #8b8b8b;
+    border: 2px solid #3a3a3a;
+    border-top-color: #fff; border-left-color: #fff;
+    color: #fff; font-family: 'Minecraftia', monospace;
+    font-size: 11px; letter-spacing: 1px;
+    padding: 7px 14px;
+    cursor: pointer; touch-action: manipulation;
+    text-shadow: 1px 1px 0 #000;
+    transition: filter 0.08s;
+    flex-shrink: 0;
+  }
+  .pp-cancel-btn:active { filter: brightness(1.3); }
+  .pp-title {
+    font-size: 16px; font-weight: bold; letter-spacing: 4px;
+    color: #fff; text-shadow: 1px 1px 0 #000;
+    position: absolute; left: 50%; transform: translateX(-50%);
+  }
+  .pp-social-btn {
+    display: flex; align-items: center; gap: 6px;
+    background: none; border: none; cursor: pointer;
+    color: #3a2a1a; font-family: 'Minecraftia', monospace; font-size: 12px;
+    padding: 4px 6px; touch-action: manipulation;
+  }
+  .pp-social-icon {
+    width: 32px; height: 32px; image-rendering: pixelated;
+    background: #7a6a5a; border: 2px solid #5a4a3a;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 14px;
+  }
+
+  /* Body: sidebar + content */
+  .pp-body {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* Sidebar (unused now — Play screen simplified) */
+  .pp-sidebar {
+    width: 220px;
+    min-width: 160px;
+    background: transparent;
+    border-right: 3px solid rgba(154,138,114,0.4);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+  .pp-sidebar-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 16px;
+    cursor: pointer;
+    font-family: 'Minecraftia', monospace;
+    font-size: 13px; letter-spacing: 0.5px;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+    border-bottom: 2px solid rgba(0,0,0,0.25);
+    touch-action: manipulation;
+    transition: background 0.08s;
+    position: relative;
+  }
+  .pp-sidebar-item:active { background: rgba(0,0,0,0.25); }
+  .pp-sidebar-item.active {
+    background: rgba(0,0,0,0.35);
+    border-right: 3px solid transparent;
+    margin-right: -3px;
+    z-index: 1;
+  }
+  .pp-sidebar-item.active::after {
+    content: '';
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 4px; background: #555;
+  }
+  .pp-sidebar-icon {
+    width: 32px; height: 32px; image-rendering: pixelated;
+    flex-shrink: 0;
+  }
+  .pp-sidebar-label { line-height: 1.3; }
+
+  /* Content area — landscape: list left, buttons right */
+  .pp-content {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+    background: transparent;
+  }
+  /* Left column: search + world list */
+  .wl-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-right: 3px solid rgba(85,85,85,0.4);
+  }
+  /* Right column: action buttons */
+  .wl-right {
+    width: 160px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 8px;
+    background: transparent;
+    overflow-y: auto;
+  }
+  .pp-content-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px;
+    background: rgba(0,0,0,0.25);
+    border-bottom: 2px solid rgba(85,85,85,0.5);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  .pp-sort-btn {
+    background: rgba(0,0,0,0.25); border: 2px solid #555;
+    color: #fff; font-size: 14px; padding: 6px 10px; cursor: pointer;
+    touch-action: manipulation;
+  }
+  .pp-create-btn {
+    background: #c8622a; border: none; cursor: pointer;
+    color: #fff; font-family: 'Minecraftia', monospace;
+    font-size: 13px; letter-spacing: 1px;
+    padding: 10px 18px;
+    text-shadow: 1px 1px 0 rgba(0,0,0,0.5);
+    touch-action: manipulation;
+    transition: filter 0.08s;
+  }
+  .pp-create-btn:active { filter: brightness(0.85); }
+
+  /* Search bar */
+  .wl-search-wrap { padding: 8px 8px 4px; flex-shrink: 0; background: transparent; }
+  .wl-search {
+    width: 100%; box-sizing: border-box;
+    background: #000; color: #fff;
+    border: 2px solid #555; border-top-color: #222; border-left-color: #222;
+    font-family: 'Minecraftia', monospace; font-size: 12px;
+    padding: 7px 10px; outline: none;
+  }
+  .wl-search::placeholder { color: #888; }
+
+  /* World list (Java-style rows) */
+  #worlds-grid {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  #worlds-grid::-webkit-scrollbar { width: 4px; }
+  #worlds-grid::-webkit-scrollbar-thumb { background: #555; }
+
+  /* World row */
+  .wrow {
+    background: #383838;
+    border: 2px solid #222;
+    cursor: pointer;
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 8px;
+    touch-action: manipulation;
+    transition: background 0.08s;
+  }
+  .wrow:nth-child(odd) { background: #333; }
+  .wrow:active { background: #4a4a4a; }
+  .wrow.selected {
+    background: #5a7a3a;
+    box-shadow: inset 0 0 0 2px #8ac860;
+  }
+  .wrow-thumb {
+    width: 52px; height: 32px; flex-shrink: 0;
+    image-rendering: pixelated;
+    display: block;
+    border: 1px solid #1a1a1a;
+  }
+  .wrow-info { flex: 1; min-width: 0; }
+  .wrow-name {
+    font-family: 'Minecraftia', monospace; font-size: 12px;
+    color: #fff; text-shadow: 1px 1px 0 #000;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 3px;
+  }
+  .wrow-sub {
+    font-family: 'Minecraftia', monospace; font-size: 9px;
+    color: #aaa;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .wrow-sub .mode-creative { color: #7cf; }
+  .wrow-sub .mode-survival { color: #fc7; }
+
+  /* Action buttons — stacked in right column */
+  .wl-actionbar { display: none; } /* replaced by wl-right column */
+  .wl-btn {
+    width: 100%;
+    background: #8b8b8b;
+    border: 2px solid #3a3a3a;
+    border-top-color: #fff; border-left-color: #fff;
+    color: #fff;
+    font-family: 'Minecraftia', monospace; font-size: 10px; letter-spacing: 0.5px;
+    padding: 10px 4px;
+    cursor: pointer;
+    touch-action: manipulation;
+    text-shadow: 1px 1px 0 #000;
+    transition: filter 0.08s;
+    box-sizing: border-box;
+    text-align: center;
+  }
+  .wl-btn:active:not(:disabled) { filter: brightness(1.3); }
+  .wl-btn:disabled { color: #aaa; opacity: 0.55; cursor: default; }
+  .wl-btn-primary { background: #4a6a2a; border-top-color: #6a9a3a; border-left-color: #6a9a3a; color: #fff; }
+  .wl-btn-primary:disabled { background: #555; color: #999; }
+
+  /* Empty state */
+  .pp-empty {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 40px 20px; color: #bbb;
+    font-family: 'Minecraftia', monospace; font-size: 12px;
+    letter-spacing: 1px; text-align: center; gap: 12px;
+  }
+
+  /* Multiplayer under-dev screen */
+  .pp-mp-notice {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: #fff; font-family: 'Minecraftia', monospace;
+    font-size: 13px; letter-spacing: 2px; text-align: center;
+    gap: 12px; padding: 30px;
+    text-shadow: 1px 1px 0 #000;
+  }
+  .pp-mp-notice .mp-icon { font-size: 40px; }
+  .pp-mp-title { font-size: 16px; color: #ffcc44; }
+  .pp-mp-sub { font-size: 10px; color: #aaa; line-height: 1.8; }
+
+  /* ===== World / Create panels ===== */
+  .panel-title {
+    font-size:22px; font-weight:bold; letter-spacing:4px; color:#fff;
+    text-shadow:2px 2px 0 #000,-1px -1px 0 #000;
+    margin-bottom:18px;
+  }
+  #worlds-list {
+    width:100%; max-height:240px; overflow-y:auto;
+    margin:0 0 10px; display:flex; flex-direction:column; gap:5px;
+  }
+  #worlds-list::-webkit-scrollbar { width:4px; }
+  #worlds-list::-webkit-scrollbar-thumb { background:#555; }
+  .world-entry {
+    display:flex; flex-direction:column;
+    background:rgba(0,0,0,0.45);
+    border:2px solid #373737;
+    border-top-color:#555; border-left-color:#555;
+    border-right-color:#1a1a1a; border-bottom-color:#1a1a1a;
+    padding:9px 12px; cursor:pointer;
+    font-family:'Minecraftia',monospace; color:#fff;
+    transition:filter .08s; gap:8px;
+  }
+  .world-entry:hover, .world-entry:active { filter:brightness(1.25); background:rgba(80,120,200,0.3); }
+  .world-entry-name { font-size:15px; font-weight:bold; letter-spacing:1px; text-shadow:1px 1px 0 #000; }
+  .world-entry-meta { font-size:10px; color:#aaa; letter-spacing:1px; margin-top:2px; }
+  .world-entry-play {
+    font-size:11px; color:#ffdd77; font-weight:bold;
+    text-shadow:1px 1px 0 #000; letter-spacing:1px;
+  }
+  .world-entry-del {
+    cursor:pointer; padding:4px; margin-left:6px;
+    background:rgba(0,0,0,0.3); border:1px solid #555;
+    display:flex; align-items:center; justify-content:center;
+    transition:background 0.1s, filter 0.1s;
+    /* reset button defaults */
+    -webkit-appearance:none; appearance:none;
+    font-family:inherit; font-size:inherit; line-height:1;
+    touch-action:manipulation;
+  }
+  .world-entry-del:hover, .world-entry-del:active { background:rgba(180,40,40,0.6); filter:brightness(1.3); }
+  .world-entry-del img { width:32px; height:32px; image-rendering:pixelated; display:block; pointer-events:none; }
+  .world-entry-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .world-mp-toggle {
+    font-family:'Minecraftia',monospace; font-size:10px; letter-spacing:1px;
+    padding:4px 10px; border:2px solid #555; cursor:pointer;
+    background:#1a1a1a; color:#aaa; transition:background 0.1s;
+    -webkit-appearance:none; appearance:none;
+  }
+  .world-mp-toggle.on { background:#1a3a1a; border-color:#4a9f4a; color:#9fe89f; }
+  .world-mp-id {
+    display:none; align-items:center; gap:6px; flex-wrap:wrap;
+  }
+  .world-mp-id.visible { display:flex; }
+  .world-mp-id-label { color:#aaa; font-size:9px; letter-spacing:1px; }
+  .world-mp-id-val {
+    color:#ffdd77; font-size:11px; font-weight:bold; letter-spacing:2px;
+    background:#111; border:1px solid #444; padding:3px 7px;
+    user-select:text; -webkit-user-select:text;
+  }
+  .world-mp-id-copy {
+    font-family:'Minecraftia',monospace; font-size:9px; letter-spacing:1px;
+    padding:3px 8px; border:2px solid #555; cursor:pointer;
+    background:#1c2a3c; color:#7cf; -webkit-appearance:none; appearance:none;
+  }
+  .world-mp-id-copy:active { opacity:0.7; }
+  .world-mp-play-btn {
+    font-family:'Minecraftia',monospace; font-size:10px; letter-spacing:1px;
+    padding:5px 12px; border:2px solid #4a9f4a; cursor:pointer;
+    background:#1a4a1a; color:#9fe89f; margin-left:auto;
+    -webkit-appearance:none; appearance:none;
+  }
+  .world-mp-play-btn:active { opacity:0.7; }
+  /* Join by ID section */
+  #mp-join-section {
+    border:2px solid #2d3f5d; background:rgba(0,20,60,0.45);
+    padding:10px 12px; margin-bottom:10px;
+  }
+  #mp-join-section .join-title { font-size:9px; color:#7cf; letter-spacing:1.5px; margin-bottom:8px; }
+  #mp-join-row { display:flex; gap:6px; }
+  #mp-join-input {
+    flex:1; padding:7px 8px; font-size:12px;
+    font-family:'Minecraftia',monospace; background:#0a0a1a; color:#fff;
+    border:2px solid #2d3f5d; outline:none; box-sizing:border-box;
+    letter-spacing:1px; text-transform:uppercase;
+  }
+  #mp-join-input:focus { border-color:#7090d0; }
+  #mp-join-btn {
+    font-family:'Minecraftia',monospace; font-size:10px; letter-spacing:1px;
+    padding:6px 12px; border:2px solid #4a7a9f; cursor:pointer;
+    background:#0a1a2a; color:#7cf; -webkit-appearance:none; appearance:none;
+  }
+  #mp-join-btn:active { opacity:0.7; }
+  /* Delete confirmation modal */
+  #del-confirm-modal {
+    position:fixed; inset:0; z-index:200;
+    background:rgba(0,0,0,0.72);
+    display:flex; align-items:center; justify-content:center;
+  }
+  #del-confirm-modal.hidden { display:none; }
+  #del-confirm-box {
+    background:#1a1a1a; border:2px solid #555;
+    border-top-color:#888; border-left-color:#888;
+    border-right-color:#222; border-bottom-color:#222;
+    padding:24px 28px 20px; width:min(360px,92vw);
+    display:flex; flex-direction:column; align-items:center; gap:12px;
+    font-family:'Minecraftia',monospace;
+  }
+  #del-confirm-title {
+    font-size:14px; color:#ff6666; letter-spacing:2px;
+    text-shadow:1px 1px 0 #000; text-align:center;
+  }
+  #del-confirm-msg {
+    font-size:10px; color:#ccc; letter-spacing:1px; text-align:center; line-height:1.7;
+  }
+  #del-confirm-input {
+    width:100%; background:rgba(0,0,0,0.55); border:1px solid #444;
+    border-bottom-color:#888; border-right-color:#888;
+    color:#fff; font-family:'Minecraftia',monospace; font-size:11px;
+    padding:7px 9px; outline:none; letter-spacing:1px;
+    caret-color:#fff; box-sizing:border-box;
+  }
+  #del-confirm-input:focus { border-color:#ff6666; }
+  #del-confirm-btns { display:flex; gap:10px; width:100%; }
+  #del-confirm-ok {
+    flex:1; padding:9px 0; cursor:pointer;
+    background:linear-gradient(180deg,#a03030 0%,#7a1a1a 48%,#5a0a0a 50%,#7a1a1a 100%);
+    border:2px solid #333; border-top-color:#cc4444; border-left-color:#cc4444;
+    color:#fff; font-family:'Minecraftia',monospace; font-size:11px; letter-spacing:1px;
+    opacity:0.4; pointer-events:none; transition:opacity 0.15s;
+  }
+  #del-confirm-ok.ready { opacity:1; pointer-events:auto; }
+  #del-confirm-ok.ready:hover { filter:brightness(1.2); }
+  #del-confirm-cancel {
+    flex:1; padding:9px 0; cursor:pointer;
+    background:linear-gradient(180deg,#8b8b8b 0%,#6e6e6e 48%,#555 50%,#6a6a6a 100%);
+    border:2px solid #333; border-top-color:#aaa; border-left-color:#aaa;
+    color:#fff; font-family:'Minecraftia',monospace; font-size:11px; letter-spacing:1px;
+  }
+  #del-confirm-cancel:hover { filter:brightness(1.2); }
+  .worlds-empty {
+    width:280px; margin:0 auto 14px; text-align:center;
+    padding:22px 0; color:#aaa;
+  }
+  .worlds-empty-icon { font-size:36px; margin-bottom:8px; filter:grayscale(1) opacity(0.6); }
+  .worlds-empty-text { font-size:18px; font-weight:bold; color:#666; letter-spacing:3px; margin-bottom:6px; }
+  .worlds-empty-sub { font-size:11px; color:#555; letter-spacing:1px; }
+  .worlds-create-btn { background:linear-gradient(180deg,#4a8a30 0%,#306020 48%,#204010 50%,#306020 100%); }
+  .worlds-create-btn:hover:not(:disabled) {
+    background:linear-gradient(180deg,#60aa40 0%,#408030 48%,#306020 50%,#408030 100%);
+    filter:brightness(1.1);
+  }
+
+  /* ===== Sign Editor ===== */
+  #sign-editor {
+    position:fixed; inset:0; z-index:65;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,0.7);
+  }
+  #sign-editor.hidden { display:none; }
+  #sign-editor-box {
+    background:rgba(20,12,6,0.97);
+    border:2px solid #555;
+    border-top-color:#888; border-left-color:#888;
+    border-right-color:#222; border-bottom-color:#222;
+    box-shadow:0 8px 32px rgba(0,0,0,0.8);
+    padding:18px 22px 16px;
+    display:flex; flex-direction:column; align-items:center; gap:9px;
+    width:min(320px,95vw);
+  }
+  #sign-editor-title {
+    font-family:'Minecraftia',monospace; font-size:13px; color:#ffdd77;
+    letter-spacing:2px; text-shadow:1px 1px 0 #000;
+    margin-bottom:2px;
+  }
+  #sign-preview-wrap {
+    width:100%; display:flex; justify-content:center;
+    background:rgba(0,0,0,0.4); padding:8px 0;
+    border:1px solid #333;
+  }
+  #sign-preview-canvas {
+    image-rendering:pixelated; image-rendering:crisp-edges;
+    display:block;
+  }
+  .sign-line {
+    width:100%; background:rgba(0,0,0,0.55);
+    border:1px solid #444;
+    border-bottom-color:#888; border-right-color:#888;
+    color:#fff; font-family:'Minecraftia',monospace; font-size:12px;
+    padding:6px 8px; outline:none; letter-spacing:1px;
+    caret-color:#fff; box-sizing:border-box;
+  }
+  .sign-line::placeholder { color:#555; }
+  .sign-line:focus { border-color:#88aaff; background:rgba(20,40,100,0.4); }
+  #sign-done-btn { width:100%; margin-top:3px; }
+  /* Mode selector */
+  .mode-btns { display:flex; gap:6px; }
+  .mode-btn {
+    flex:1; padding:10px 0; font-size:13px; font-family:'Minecraftia',monospace;
+    font-weight:bold; letter-spacing:1px; cursor:pointer;
+    border:2px solid #373737; border-top-color:#555; border-left-color:#555;
+    border-right-color:#1a1a1a; border-bottom-color:#1a1a1a;
+    background:rgba(0,0,0,0.4); color:#aaa;
+    text-shadow:1px 1px 0 #000; transition:filter .08s;
+    display:flex; align-items:center; justify-content:center; gap:7px;
+  }
+  .mode-btn .mode-icon { image-rendering:pixelated; flex-shrink:0; }
+  .mode-btn.active {
+    background:linear-gradient(180deg,#5a7ab8 0%,#3a5a98 48%,#2a4a88 50%,#3a5a98 100%);
+    color:#fff; border-top-color:#88aaff; border-left-color:#88aaff;
+  }
+  .mode-btn:not(.active):hover { filter:brightness(1.3); color:#fff; }
+
+  /* Create world panel rows */
+  #create-panel { width:380px; max-width:94vw; }
+  #mp-panel { width:380px; max-width:94vw; }
+  #mp-panel .menu-btn { width:100%; }
+  .mp-code-label { font-size:11px; letter-spacing:2px; color:#aaa; margin-top:6px; }
+  .mp-code-display {
+    font-size:38px; font-weight:bold; letter-spacing:8px; color:#8fe08f;
+    text-shadow:2px 2px 0 #000; margin:8px 0 14px;
+  }
+  .mp-code-hint { font-size:11px; color:#999; line-height:1.6; margin-bottom:14px; padding:0 6px; }
+  .mp-status { font-size:12px; color:#ffcc44; min-height:18px; margin-bottom:8px; }
+  .mp-code-input { letter-spacing:8px !important; text-transform:uppercase; text-align:center; font-size:20px !important; }
+  .cw-row { margin:14px 0; text-align:left; }
+  .cw-label {
+    display:block; font-family:'Minecraftia',monospace; font-size:11px;
+    color:#ffdd77; letter-spacing:1px; text-shadow:1px 1px 0 #000;
+    margin-bottom:6px;
+  }
+  .cw-input {
+    width:100%; box-sizing:border-box;
+    background:rgba(0,0,0,0.5); color:#fff;
+    border:2px solid #1a1a1a; border-top-color:#000; border-left-color:#000;
+    border-right-color:#555; border-bottom-color:#555;
+    font-family:'Minecraftia',monospace; font-size:13px;
+    padding:10px 12px; outline:none; letter-spacing:0.5px;
+  }
+  .cw-input::placeholder { color:#666; }
+  .cw-input:focus { border-color:#88aaff; background:rgba(20,40,100,0.35); }
+
+
+    #mobile { display:block; }
+    #hud-bottom { bottom:10px; gap:2px; }
+    #hud-bottom { --hud-w: 272px; }
+    /* Slot sizing is driven by --hud-scale on mobile too, so the widgets.png
+       sprites stay pixel-crisp. Just shrink the icon a bit and tighten spacing. */
+    :root { --hud-scale: 2; }
+    .slot canvas.icon { width:28px; height:28px; }
+    #hearts img, #hunger img { width:14px; height:14px; }
+
+  }
+
+  /* ===== Action message (left side) ===== */
+  #action-msg {
+    position:fixed; left:16px; bottom:160px;
+    font-family:'Minecraftia',monospace; font-size:14px; font-weight:bold;
+    color:#fff; pointer-events:none; z-index:30;
+    text-shadow:2px 2px 0 #000,-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000;
+    opacity:0; transition:opacity 0.3s ease-out;
+    max-width:260px; line-height:1.5;
+  }
+  #action-msg.show { opacity:1; }
+
+  /* ===== Top bar (Pause + Chat) — visible during gameplay ===== */
+  #top-bar {
+    position:fixed; top:0; left:0; right:0; z-index:40;
+    display:flex; align-items:center; justify-content:flex-end;
+    padding:6px 10px; gap:6px;
+    pointer-events:none;
+  }
+  #top-bar.hidden { display:none; }
+  .top-btn {
+    pointer-events:auto;
+    background:rgba(0,0,0,0.30);
+    border:none;
+    border-radius:6px;
+    color:#fff; font-family:'Minecraftia',monospace; font-size:12px;
+    padding:5px 7px; cursor:pointer;
+    user-select:none; -webkit-user-select:none;
+    transition:background .1s, transform .08s;
+    line-height:1;
+    backdrop-filter:blur(2px);
+    -webkit-backdrop-filter:blur(2px);
+  }
+  .top-btn:hover  { background:rgba(0,0,0,0.52); }
+  .top-btn:active { transform:scale(0.92); }
+  .top-icon-btn {
+    padding: 6px 8px;
+    line-height: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .top-icon-btn img.mc-icon {
+    display: block;
+    width: 24px; height: 24px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .top-icon-btn canvas {
+    display: block;
+    width: 22px; height: 22px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #top-chat.is-open {
+    background:rgba(50,90,200,0.58);
+    border-top-color:#88aaff; border-left-color:#88aaff;
+    color:#fff;
+  }
+
+  /* ===== Chat system ===== */
+  #chat-wrap {
+    position:fixed; top:44px; left:0; right:0; z-index:35;
+    pointer-events:none;
+  }
+  #chat-log {
+    display:flex; flex-direction:column; gap:2px;
+    padding:6px 12px; max-height:170px; overflow:hidden;
+    pointer-events:none;
+  }
+  .chat-line {
+    font-family:'Minecraftia',monospace; font-size:13px; color:#fff;
+    text-shadow:1px 1px 0 #000,-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000;
+    background:rgba(0,0,0,0.45); padding:2px 6px;
+    opacity:1; transition:opacity 1s ease-out;
+    max-width:480px; word-break:break-word;
+  }
+  .chat-line.fade { opacity:0; }
+  .chat-line.system { color:#ffdd77; }
+  .chat-line.error  { color:#ff8888; }
+  .chat-line.info   { color:#88ddff; }
+  #chat-input-row {
+    display:none; align-items:center; gap:0;
+    background:rgba(0,0,0,0.72); border-bottom:2px solid #333;
+    padding:6px 10px; pointer-events:auto;
+  }
+  #chat-input-row.open { display:flex; }
+  #chat-prefix {
+    font-family:'Minecraftia',monospace; font-size:14px; color:#aaa;
+    padding-right:6px; flex-shrink:0; font-weight:bold;
+  }
+  #chat-input {
+    flex:1; background:transparent; border:none; outline:none;
+    font-family:'Minecraftia',monospace; font-size:14px; color:#fff;
+    caret-color:#fff;
+  }
+  #chat-hint {
+    position:fixed; top:50px; left:50%; transform:translateX(-50%);
+    font-family:'Minecraftia',monospace; font-size:11px; color:rgba(255,255,255,0.55);
+    pointer-events:none; z-index:36; letter-spacing:1px;
+    text-shadow:1px 1px 0 #000; display:none;
+  }
+
+  /* ===== Hotbar row — hotbar + inv button (now visually separate, small gap) ===== */
+  #hotbar-row {
+    display:flex; align-items:stretch; gap:0;
+    pointer-events:none;
+  }
+  /* Inventory button — same slot sprite as hotbar, connects flush */
+  #inv-btn {
+    width: calc(22px * var(--hud-scale));
+    height: calc(22px * var(--hud-scale));
+    background-image: var(--widgets-url);
+    background-repeat: no-repeat;
+    background-position: 0 0;
+    background-size: calc(256px * var(--hud-scale)) calc(256px * var(--hud-scale));
+    border: none; outline: none;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; pointer-events:auto;
+    box-sizing:border-box; flex-shrink:0;
+    image-rendering:pixelated;
+    user-select:none; -webkit-user-select:none;
+  }
+  #inv-btn canvas.dot-icon {
+    width: 36px; height: 36px;
+    image-rendering: pixelated;
+    position: relative; z-index: 1;
+  }
+  #inv-btn:hover  { filter:brightness(1.25); }
+  #inv-btn:active { filter:brightness(0.8); }
+
+  /* ===== Block Inventory Panel — Old Minecraft Bedrock Classic UI ===== */
+
+  /* Dim backdrop — exactly like old MCPE when opening inventory */
+  #inv-backdrop {
+    position:fixed; inset:0;
+    background:rgba(0,0,0,0.5);
+    z-index:29; display:none; pointer-events:auto;
+  }
+  #inv-backdrop.vis { display:block; }
+
+  /* Main panel — classic #c6c6c6 Minecraft GUI gray with 3-level pixel bevel */
+  #inv-panel {
+    position:fixed; top:50%; left:50%;
+    transform:translate(-50%,-50%);
+    z-index:30; pointer-events:auto;
+    background:#c6c6c6;
+    /* Pixel-accurate 3-level Minecraft bevel:
+       outermost ring: #373737
+       bright edge:    #ffffff top/left  #555555 bottom/right
+       panel fill:     #c6c6c6 */
+    border:2px solid #fff;
+    border-right-color:#555555;
+    border-bottom-color:#555555;
+    outline:2px solid #373737;
+    padding:8px;
+    min-width:280px; max-width:92vw;
+    image-rendering:pixelated;
+  }
+
+  /* Thin separator line under title, same as MC container header */
+  #inv-header {
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:5px; padding-bottom:4px;
+    border-bottom:2px solid #555555;
+  }
+
+  /* White Minecraft-font title with drop shadow */
+  #inv-title {
+    font-family:'Minecraftia',monospace; font-size:12px; font-weight:bold;
+    color:#ffffff; letter-spacing:0;
+    text-shadow:2px 2px 0 #3f3f3f;
+  }
+
+  /* Close button — raised MC button style */
+  #inv-close {
+    background:#c6c6c6;
+    border:2px solid;
+    border-top-color:#ffffff; border-left-color:#ffffff;
+    border-bottom-color:#555555; border-right-color:#555555;
+    color:#ffffff; text-shadow:1px 1px 0 #3f3f3f;
+    font-family:'Minecraftia',monospace; font-size:10px;
+    cursor:pointer; padding:1px 7px; line-height:1.5;
+    outline:1px solid #373737;
+  }
+  #inv-close:active {
+    border-top-color:#555555; border-left-color:#555555;
+    border-bottom-color:#ffffff; border-right-color:#ffffff;
+    background:#aaaaaa;
+  }
+
+  /* Small hint text below header */
+  #inv-subtitle {
+    font-family:'Minecraftia',monospace; font-size:9px;
+    color:#c8c8c8; text-shadow:1px 1px 0 #3f3f3f;
+    margin-bottom:6px;
+  }
+
+  /* 8-column grid matching old Bedrock creative inventory */
+  #inv-grid {
+    display:grid;
+    grid-template-columns:repeat(8,40px);
+    gap:2px;
+    max-height:56vh; overflow-y:auto;
+    scrollbar-width:thin; scrollbar-color:#8b8b8b #c6c6c6;
+  }
+  #inv-grid::-webkit-scrollbar { width:8px; }
+  #inv-grid::-webkit-scrollbar-track { background:#c6c6c6; border-left:1px solid #555; }
+  #inv-grid::-webkit-scrollbar-thumb {
+    background:#8b8b8b;
+    border-top:1px solid #fff; border-left:1px solid #fff;
+    border-bottom:1px solid #373737; border-right:1px solid #373737;
+  }
+
+  /* Slots — classic MC inset (sunken) border: dark top/left, light bottom/right */
+  .inv-slot {
+    width:40px; height:40px; flex-shrink:0;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#ffffff;
+    border-bottom-color:#ffffff;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; position:relative;
+    image-rendering:pixelated;
+    touch-action:pan-y; /* allow vertical scroll through slots, block horizontal/drag gestures */
+  }
+  /* Hover: bright highlight overlay — exactly like MC slot hover */
+  .inv-slot:hover { background:#9d9d9d; }
+  .inv-slot:hover::after {
+    content:''; position:absolute; inset:0;
+    background:rgba(255,255,255,0.3); pointer-events:none;
+  }
+  .inv-slot.armor-pick-active { outline:2px solid #ffd700; outline-offset:-2px; }
+  .inv-slot canvas { width:32px; height:32px; image-rendering:pixelated; }
+
+  /* Tooltip — classic MC purple tooltip */
+  .inv-tooltip {
+    position:absolute; bottom:calc(100% + 6px); left:50%;
+    transform:translateX(-50%);
+    background:linear-gradient(180deg,#100010 0%,#2d0a2e 100%);
+    border:1px solid #5000a0;
+    box-shadow:inset 0 0 0 1px #8050a0;
+    font-family:'Minecraftia',monospace; font-size:9px; color:#ffffff;
+    text-shadow:1px 1px 0 #3f3f3f;
+    padding:4px 7px; white-space:nowrap; pointer-events:none;
+    z-index:35; display:none;
+  }
+  .inv-slot:hover .inv-tooltip { display:block; }
+
+  /* Narrow screens: shrink to 5 columns */
+  @media (max-width:500px) {
+    #inv-grid { grid-template-columns:repeat(5,40px); }
+    #inv-panel { min-width:0; }
+  }
+
+  /* === Creative inventory body: left (3D skin preview + armor) | right (block grid) === */
+  #inv-body-creative {
+    display:flex; gap:10px; align-items:flex-start;
+  }
+  #inv-player-col {
+    display:flex; flex-direction:row; gap:4px; flex-shrink:0;
+    align-items:flex-start;
+  }
+  /* Same look as the survival inventory's 3D player preview box */
+  #inv-player-preview {
+    width:120px; height:180px;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#fff; border-bottom-color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    flex-shrink:0;
+  }
+  #inv-player-canvas { image-rendering:pixelated; }
+  /* Vertical column of armor slots, hugging the left edge of the 3D render —
+     matches vanilla creative inventory layout (helmet/chest/legs/boots
+     stacked top-to-bottom immediately beside the player model). */
+  #inv-armor-slots {
+    display:flex; flex-direction:column; gap:2px;
+  }
+  /* Armor slots share the classic MC inset slot look used by .inv-slot */
+  .armor-slot {
+    width:26px; height:26px;
+    background:rgba(0,0,0,0.15);
+    border:1px solid rgba(55,55,55,0.6);
+    border-right-color:rgba(255,255,255,0.4);
+    border-bottom-color:rgba(255,255,255,0.4);
+    image-rendering:pixelated;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+  }
+  .armor-slot canvas { image-rendering:pixelated; }
+  @media (max-width:500px) {
+    #inv-body-creative { flex-direction:column; }
+    #inv-player-preview { width:80px; height:120px; }
+    #inv-player-canvas { width:80px; height:120px; }
+    .armor-slot { width:20px; height:20px; }
+  }
+
+  /* ===== Survival inventory / Crafting Table / Chest shared styles ===== */
+  #surv-inv-panel, #craft-table-panel, #chest-panel {
+    position:fixed; top:50%; left:50%;
+    transform:translate(-50%,-50%);
+    z-index:30; pointer-events:auto;
+    background:#c6c6c6;
+    border:2px solid #fff;
+    border-right-color:#555555;
+    border-bottom-color:#555555;
+    outline:2px solid #373737;
+    padding:8px;
+    max-width:94vw; max-height:92vh;
+    overflow:auto;
+    image-rendering:pixelated;
+    font-family:'Minecraftia',monospace;
+  }
+  #surv-inv-panel.hidden, #craft-table-panel.hidden, #chest-panel.hidden { display:none; }
+
+  #surv-inv-header, #ct-header, #chest-header {
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:6px; padding-bottom:4px;
+    border-bottom:2px solid #555555;
+  }
+  #surv-inv-title, #ct-title, #chest-title {
+    font-size:12px; font-weight:bold; color:#fff;
+    text-shadow:2px 2px 0 #3f3f3f;
+  }
+  #surv-inv-close, #ct-close, #chest-close {
+    background:#c6c6c6; border:2px solid;
+    border-top-color:#fff; border-left-color:#fff;
+    border-bottom-color:#555; border-right-color:#555;
+    color:#fff; text-shadow:1px 1px 0 #3f3f3f;
+    font-size:10px; cursor:pointer; padding:1px 7px; line-height:1.5;
+    outline:1px solid #373737;
+  }
+
+  /* === Survival inv body: player preview | craft area | recipe book === */
+  #surv-inv-body {
+    display:flex; gap:10px; align-items:flex-start; margin-bottom:8px;
+  }
+  #surv-player-col {
+    display:flex; flex-direction:row; gap:4px; align-items:flex-start; flex-shrink:0;
+  }
+  #surv-armor-slots {
+    display:flex; flex-direction:column; gap:2px;
+  }
+  #surv-player-preview {
+    width:120px; height:180px;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#fff; border-bottom-color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    flex-shrink:0;
+  }
+  #surv-player-canvas { image-rendering:pixelated; }
+
+  /* === Craft area (2x2 or 3x3 grid + arrow + output) === */
+  #surv-craft-area, #ct-craft-area {
+    display:flex; align-items:center; gap:8px; flex-shrink:0;
+  }
+  #surv-craft-grid {
+    display:grid; grid-template-columns:repeat(2,36px); gap:2px;
+  }
+  #ct-craft-grid {
+    display:grid; grid-template-columns:repeat(3,36px); gap:2px;
+  }
+  .craft-slot {
+    width:36px; height:36px;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#fff; border-bottom-color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; position:relative;
+    image-rendering:pixelated;
+    touch-action:none;
+  }
+  .craft-slot canvas { width:28px; height:28px; image-rendering:pixelated; }
+  .craft-slot .count-badge {
+    position:absolute; bottom:0; right:2px;
+    font-size:9px; color:#fff; text-shadow:1px 1px 0 #000;
+    pointer-events:none; line-height:1;
+  }
+  #surv-craft-arrow, #ct-craft-arrow {
+    display:flex; align-items:center; justify-content:center; padding:0 2px;
+  }
+  .craft-output {
+    width:44px; height:44px;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#fff; border-bottom-color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; position:relative;
+    image-rendering:pixelated;
+  }
+  .craft-output canvas { width:36px; height:36px; image-rendering:pixelated; }
+  .craft-output.has-item { border-color:#fff; box-shadow:0 0 4px rgba(255,255,255,0.3); }
+
+  /* === Recipe book button + list === */
+  #surv-recipe-area, #ct-recipe-area {
+    display:flex; flex-direction:column; gap:4px;
+    flex-shrink:0;
+  }
+  #surv-recipe-book, #ct-recipe-book {
+    width:36px; height:36px;
+    background:#3a8a2a;
+    border:2px solid;
+    border-top-color:#5cb030; border-left-color:#5cb030;
+    border-bottom-color:#1a4a10; border-right-color:#1a4a10;
+    color:#fff; font-size:16px; cursor:pointer;
+    outline:1px solid #1a4a10;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #surv-recipe-book:hover, #ct-recipe-book:hover { filter:brightness(1.15); }
+  #surv-recipe-book-icon, #ct-recipe-book-icon { width:32px; height:32px; object-fit:contain; display:block; }
+  #surv-recipe-list, #ct-recipe-list {
+    position:absolute; right:8px; top:40px;
+    width:200px; max-height:300px; overflow-y:auto;
+    background:#c6c6c6;
+    border:2px solid #fff;
+    border-right-color:#555; border-bottom-color:#555;
+    outline:2px solid #373737;
+    padding:4px;
+    z-index:35;
+  }
+  #surv-recipe-list.hidden, #ct-recipe-list.hidden { display:none; }
+
+  /* === Recipe search bar === */
+  .recipe-search-wrap {
+    position:relative;
+    display:flex; align-items:center; flex-direction:row-reverse;
+    background:#000;
+    border:2px solid #8b8b8b;
+    box-shadow: inset 0 0 0 1px #000;
+    margin-bottom:4px;
+    padding:4px 6px;
+  }
+  .recipe-search-wrap svg {
+    width:16px; height:16px; flex-shrink:0; margin-left:6px;
+    image-rendering:pixelated;
+  }
+  .recipe-search-input {
+    flex:1; min-width:0;
+    background:transparent; border:none; outline:none;
+    color:#fff; font-family:'Minecraftia',monospace;
+    font-size:9px; text-shadow:1px 1px 0 #3f3f3f;
+    padding:0;
+  }
+  .recipe-search-input::placeholder {
+    color:#8b8b8b;
+    font-family:'Minecraftia',monospace;
+    font-size:9px;
+  }
+  .recipe-entry {
+    display:flex; align-items:center; gap:4px;
+    padding:3px; margin-bottom:2px;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#fff; border-bottom-color:#fff;
+    cursor:pointer;
+  }
+  .recipe-entry:hover { background:#9d9d9d; }
+  .recipe-entry canvas { width:24px; height:24px; image-rendering:pixelated; flex-shrink:0; }
+  .recipe-entry .recipe-name {
+    font-size:9px; color:#fff; text-shadow:1px 1px 0 #3f3f3f;
+    flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .recipe-entry .recipe-ingredients {
+    font-size:8px; color:#ddd; text-shadow:1px 1px 0 #3f3f3f;
+    margin-top:1px;
+  }
+  .recipe-entry .recipe-can-craft { color:#80ff20; }
+  .recipe-entry .recipe-cant-craft { color:#ff6060; }
+
+  /* === Player / chest inv grid (bottom of panel) === */
+  #surv-inv-grid-label, #ct-inv-grid-label, #chest-inv-grid-label {
+    font-size:10px; color:#fff; text-shadow:1px 1px 0 #3f3f3f;
+    margin-top:6px; margin-bottom:3px;
+    border-top:1px solid #555; padding-top:4px;
+  }
+  #surv-inv-grid, #ct-inv-grid, #chest-inv-grid {
+    display:grid;
+    grid-template-columns:repeat(9,36px);
+    gap:2px;
+  }
+  #chest-grid {
+    display:grid;
+    grid-template-columns:repeat(9,36px);
+    gap:2px; margin-bottom:4px;
+  }
+  #surv-inv-grid .inv-slot, #ct-inv-grid .inv-slot, #chest-inv-grid .inv-slot, #chest-grid .inv-slot {
+    width:36px; height:36px;
+  }
+  #surv-inv-grid .inv-slot canvas, #ct-inv-grid .inv-slot canvas, #chest-inv-grid .inv-slot canvas, #chest-grid .inv-slot canvas {
+    width:28px; height:28px;
+  }
+
+  /* Narrow screens: shrink */
+  @media (max-width:500px) {
+    #surv-inv-grid, #ct-inv-grid, #chest-grid { grid-template-columns:repeat(5,36px); }
+    #surv-inv-body { flex-direction:column; }
+    #surv-player-preview { width:80px; height:120px; }
+    #surv-player-canvas { width:80px; height:120px; }
+    /* 9x9 crafting grid: shrink slots so the whole grid fits on phone screens */
+    #ct-craft-grid { grid-template-columns:repeat(9,24px); gap:1px; }
+    #ct-craft-grid .craft-slot { width:24px; height:24px; }
+    #ct-craft-grid .craft-slot canvas { width:20px; height:20px; }
+  }
+
+  /* ===== Furnace panel — Minecraft-style ===== */
+  #furnace-panel {
+    position:fixed; top:50%; left:50%;
+    transform:translate(-50%,-50%);
+    z-index:30; pointer-events:auto;
+    background:#c6c6c6;
+    border:2px solid #fff;
+    border-right-color:#555555;
+    border-bottom-color:#555555;
+    outline:2px solid #373737;
+    padding:8px;
+    max-width:94vw; max-height:92vh;
+    overflow-y:auto;
+    image-rendering:pixelated;
+    font-family:'Minecraftia',monospace;
+  }
+  #furnace-panel.hidden { display:none; }
+  #furnace-header {
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:6px; padding-bottom:4px;
+    border-bottom:2px solid #555555;
+  }
+  #furnace-title {
+    font-size:12px; font-weight:bold; color:#fff;
+    text-shadow:2px 2px 0 #3f3f3f;
+  }
+  #furnace-close {
+    background:#c6c6c6; border:2px solid;
+    border-top-color:#fff; border-left-color:#fff;
+    border-bottom-color:#555; border-right-color:#555;
+    color:#fff; text-shadow:1px 1px 0 #3f3f3f;
+    font-size:10px; cursor:pointer; padding:1px 7px; line-height:1.5;
+    outline:1px solid #373737;
+  }
+  #furnace-body {
+    display:flex; flex-direction:column; gap:8px; align-items:center;
+    padding:6px 0;
+  }
+  #furnace-cook-area, #furnace-fuel-area {
+    display:flex; align-items:center; gap:10px;
+  }
+  .furnace-slot {
+    width:36px; height:36px;
+    background:#8b8b8b;
+    border:1px solid #373737;
+    border-right-color:#fff; border-bottom-color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; position:relative;
+    image-rendering:pixelated;
+    touch-action:none;
+  }
+  .furnace-slot canvas.item-icon { width:28px; height:28px; image-rendering:pixelated; }
+  .furnace-slot .count-badge {
+    position:absolute; bottom:0; right:2px;
+    font-size:9px; color:#fff; text-shadow:1px 1px 0 #000;
+    pointer-events:none; line-height:1;
+  }
+  #furnace-output-slot {
+    border-top-color:#fff; border-left-color:#fff;
+    border-bottom-color:#373737; border-right-color:#373737;
+  }
+  #furnace-cook-arrow, #furnace-fire-icon {
+    display:flex; align-items:center; justify-content:center;
+    width:24px; height:24px;
+  }
+  #furnace-cook-progress, #furnace-fire-progress { image-rendering:pixelated; }
+  #furnace-inv-grid-label {
+    font-size:10px; color:#fff; text-shadow:1px 1px 0 #3f3f3f;
+    margin-top:6px; margin-bottom:3px;
+    border-top:1px solid #555; padding-top:4px;
+  }
+  #furnace-inv-grid {
+    display:grid;
+    grid-template-columns:repeat(9,36px);
+    gap:2px;
+  }
+  #furnace-inv-grid .inv-slot { width:36px; height:36px; }
+  #furnace-inv-grid .inv-slot canvas { width:28px; height:28px; }
+  @media (max-width:500px) {
+    #furnace-inv-grid { grid-template-columns:repeat(5,36px); }
+  }
